@@ -1597,9 +1597,9 @@ uint8_t SparkFun_Bio_Sensor_Hub::readMultipleBytes(uint8_t _familyByte, uint8_t 
     return statusByte;
   else {
     for(size_t i = 0; i < (sizeof(int32_t) * _numOfReads); i++){
-      userArray[i]  = _i2cPort->read() << 24;
-      userArray[i] |= _i2cPort->read() << 16;
-      userArray[i] |= _i2cPort->read() << 8;
+      userArray[i]  = static_cast<int32_t>(_i2cPort->read()) << 24;
+      userArray[i] |= static_cast<int32_t>(_i2cPort->read()) << 16;
+      userArray[i] |= static_cast<int32_t>(_i2cPort->read()) << 8;
       userArray[i] |= _i2cPort->read();
     }
     return statusByte;
