@@ -1,0 +1,103 @@
+name: Firmware CI/CD
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.project }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: Car
+            environment: pro16MHzatmega328
+          - project: Smart_Glove
+            environment: uno
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Install PlatformIO
+        run: pip install --upgrade platformio
+
+      - name: Build firmware
+        working-directory: ${{ matrix.project }}
+        run: pio run -e ${{ matrix.environment }}
+
+      - name: Verify firmware output
+        shell: bash
+        run: test -f "${{ matrix.project }}/.pio/build/${{ matrix.environment }}/firmware.hex"
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.project }}-${{ matrix.environment }}
+          path: |
+            ${{ matrix.project }}/.pio/build/${{ matrix.environment }}/firmware.hex
+            ${{ matrix.project }}/.pio/build/${{ matrix.environment }}/firmware.elf
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download Car firmware
+        uses: actions/download-artifact@v4
+        with:
+          name: Car-pro16MHzatmega328
+          path: release-assets/Car
+
+      - name: Download Smart Glove firmware
+        uses: actions/download-artifact@v4
+        with:
+          name: Smart_Glove-uno
+          path: release-assets/Smart_Glove
+
+      - name: Prepare flash files
+        shell: bash
+        run: |
+          cp release-assets/Car/firmware.hex release-assets/Car.hex
+          cp release-assets/Smart_Glove/firmware.hex release-assets/Smart_Glove.hex
+          cp release-assets/Car/firmware.elf release-assets/Car.elf
+          cp release-assets/Smart_Glove/firmware.elf release-assets/Smart_Glove.elf
+
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          ASSETS="release-assets/Car.hex
+          release-assets/Smart_Glove.hex
+          release-assets/Car.elf
+          release-assets/Smart_Glove.elf"
+
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" $ASSETS --clobber --repo "${{ github.repository }}"
+          else
+            gh release create "$TAG" $ASSETS \
+              --repo "${{ github.repository }}" \
+              --title "Gesture-Controlled Car $TAG" \
+              --generate-notes
+          fi
